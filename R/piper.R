@@ -1,5 +1,7 @@
 #' @title piper
-#' @description Deep asymmetric object extraction.
+#' @description Deep asymmetric object extraction. Optional field
+#'   \code{lookup_namespace} stores a package name for bare-name resolution in
+#'   blocks; set via \code{\link{piper.load}} or \code{set_lookup_namespace()}.
 #' @param lock_objects should namespace be locked, DEFAULT: FALSE
 #' @importFrom purrr map map_int map_dfr pluck
 #' @importFrom stringr str_detect
@@ -20,6 +22,7 @@ piper <- R6::R6Class(
             self$captured_imports <- list()
             self$captured_exports <- list()
             self$watch_reported <- character(0)
+            self$lookup_namespace <- NULL
         },
         #' @description reset watch state (reported variables) for next pipeline run
         reset_watch = function() {
@@ -239,6 +242,26 @@ piper <- R6::R6Class(
         #' @param .env a block id
         set_env = function(.env) {
             self$env <- .env
+        },
+        #' @description set namespace used for bare-name lookup during block evaluation
+        #' @param ns package name as a single string, or NULL to disable
+        set_lookup_namespace = function(ns) {
+            if (is.null(ns)) {
+                self$lookup_namespace <- NULL
+                return(invisible(self))
+            }
+            if (
+                !is.character(ns) ||
+                    length(ns) != 1L ||
+                    !nzchar(ns)
+            ) {
+                stop(
+                    "lookup_namespace must be NULL or a single non-empty character string ",
+                    "(installed package name)."
+                )
+            }
+            self$lookup_namespace <- ns
+            invisible(self)
         },
         #' @description fetch local environment
         get_env = function() {
@@ -735,11 +758,25 @@ piper.brew <- function(
 #' @param module the name of the source asset
 #' @param from target directory
 #' @param .env a target environment hook, DEFAULT: parent.frame()
+#' @param lookup_namespace optional single package name (\code{character(1)}).
+#'   While each block body runs, the pipe bag is temporarily reparented to
+#'   \code{asNamespace(lookup_namespace)} so bare symbols resolve like code in
+#'   that package. \code{NULL} keeps previous behavior. Never changes
+#'   \code{parent.env(.GlobalEnv)}: if the pipe bag is \code{.GlobalEnv}, a
+#'   warning is emitted and lookup has no effect—use a dedicated bag via
+#'   \code{pipe$set_env(new.env())}.
 #' @param ... additional arguments passed to module load
 #' @export piper.load
-piper.load <- function(module, from = ".", .env = rlang::caller_env(), ...) {
+piper.load <- function(
+    module,
+    from = ".",
+    .env = rlang::caller_env(),
+    lookup_namespace = NULL,
+    ...
+) {
     #nolintr
     ..$set_env(.env = .env)
+    ..$set_lookup_namespace(lookup_namespace)
     ..$load(module, from, ...)
 }
 

@@ -148,6 +148,14 @@ error_guard <- function(expr, args, env, stack, pipe) {
         pipe$validate_imports_availability(imports, env, stack, block_id)
     }
 
+    lookup_ns <- NULL
+    if (exists("..", envir = .GlobalEnv, inherits = FALSE)) {
+        pe <- get("..", envir = .GlobalEnv)
+        if (inherits(pe, "piper")) {
+            lookup_ns <- pe$lookup_namespace
+        }
+    }
+
     tryCatch(
         withCallingHandlers(
             {
@@ -158,7 +166,8 @@ error_guard <- function(expr, args, env, stack, pipe) {
                     expr = expr,
                     env = env,
                     export = export,
-                    deport = deport
+                    deport = deport,
+                    lookup_namespace = lookup_ns
                 )
 
                 .post_global_namespace <- take_snapshot()
@@ -629,7 +638,40 @@ parse_error <- function(.id, msg, call_trace, on_error) {
     ))
 }
 
-populate_env <- function(expr, env, export = NULL, deport = NULL) {
+populate_env <- function(
+    expr,
+    env,
+    export = NULL,
+    deport = NULL,
+    lookup_namespace = NULL
+) {
+    if (!is.null(lookup_namespace)) {
+        if (identical(env, .GlobalEnv)) {
+            warning(
+                "piper: lookup_namespace is set but the pipe bag is .GlobalEnv; ",
+                "parent.env(.GlobalEnv) will not be modified. ",
+                "Use a dedicated environment via pipe$set_env(new.env()) (or similar).",
+                call. = FALSE
+            )
+        } else {
+            ns_env <- tryCatch(
+                asNamespace(lookup_namespace),
+                error = function(e) {
+                    stop(
+                        "piper: could not resolve lookup_namespace '",
+                        lookup_namespace,
+                        "': ",
+                        conditionMessage(e),
+                        call. = FALSE
+                    )
+                }
+            )
+            old_parent <- parent.env(env)
+            parent.env(env) <- ns_env
+            on.exit(parent.env(env) <- old_parent, add = TRUE)
+        }
+    }
+
     temp_env <- new.env(parent = env) # Create a temporary environment
 
     eval(expr, envir = temp_env) # Evaluate the expression in temp_env
