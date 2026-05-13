@@ -843,7 +843,9 @@ piper.purge <- function(.env = parent.frame()) {
         ".."
     )
     rm(list = .purge, envir = .env)
-    gc(full = TRUE, reset = TRUE)
+    if (isTRUE(getOption("piper.gc_on_purge", FALSE))) {
+        gc(full = TRUE, reset = TRUE)
+    }
 }
 
 #' @title ...push
