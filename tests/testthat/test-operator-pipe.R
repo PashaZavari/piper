@@ -22,7 +22,7 @@ test_that("%>>% warns when module_ instance doesn't exist", {
                                 x <- 1
                             }
                     }),
-                    regexp = "module_|One or more variables"
+                    regexp = "Piper not initialized"
                 ),
                 type = "message"
             )
@@ -86,7 +86,7 @@ test_that("%>>% uses global environment when module_ doesn't exist", {
                                 x <- 1
                             }
                     }),
-                    regexp = "module_|One or more variables"
+                    regexp = "Piper not initialized"
                 ),
                 type = "message"
             )
