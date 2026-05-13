@@ -84,6 +84,13 @@
 #' @param pipe piper pipe pointer
 #' @export error_guard
 error_guard <- function(expr, args, env, stack, pipe) {
+    # Fail-fast when no piper instance is active. Previously this was an
+    # implicit side-effect of compare_snapshots trying to read `..`; the
+    # opt-in snapshot path means we have to assert it explicitly.
+    if (!exists("..", envir = .GlobalEnv, inherits = FALSE)) {
+        stop("Piper not initialized. Run piper.new() and piper.load(...) first.")
+    }
+
     # Extract block ID:
     block_id <- args$id
     on_error <- args$onError
