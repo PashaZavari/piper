@@ -159,27 +159,46 @@ error_guard <- function(expr, args, env, stack, pipe) {
     tryCatch(
         withCallingHandlers(
             {
-                .pre_global_namespace <- take_snapshot()
+                if (isTRUE(getOption("piper.snapshot", FALSE))) {
+                    .pre_global_namespace <- take_snapshot()
 
-                # eval(expr, envir = env)
-                populate_env(
-                    expr = expr,
-                    env = env,
-                    export = export,
-                    deport = deport,
-                    lookup_namespace = lookup_ns
-                )
+                    populate_env(
+                        expr = expr,
+                        env = env,
+                        export = export,
+                        deport = deport,
+                        lookup_namespace = lookup_ns
+                    )
 
-                .post_global_namespace <- take_snapshot()
+                    .post_global_namespace <- take_snapshot()
 
-                pipe_assets <- compare_snapshots(
-                    .before = .pre_global_namespace,
-                    .after = .post_global_namespace,
-                    block_id = block_id,
-                    expr = expr
-                )
+                    pipe_assets <- compare_snapshots(
+                        .before = .pre_global_namespace,
+                        .after = .post_global_namespace,
+                        block_id = block_id,
+                        expr = expr
+                    )
 
-                pretty_print_table(pipe_assets)
+                    pretty_print_table(pipe_assets)
+                } else {
+                    # Fast path: skip O(.GlobalEnv) serialize-checksum work.
+                    # Track only what the block added to .GlobalEnv so
+                    # piper.purge stays correct across requests.
+                    .pre_ls <- ls(envir = .GlobalEnv)
+                    populate_env(
+                        expr = expr,
+                        env = env,
+                        export = export,
+                        deport = deport,
+                        lookup_namespace = lookup_ns
+                    )
+                    .added <- setdiff(ls(envir = .GlobalEnv), .pre_ls)
+                    if (length(.added) > 0L) {
+                        .pipe <- get("..", envir = .GlobalEnv)
+                        .cur <- .pipe$get_namespace(block_id)
+                        .pipe$update_namespace(block_id, unique(c(.cur, .added)))
+                    }
+                }
             },
             warning = function(w) {
                 msg <- gsub(pattern = '"', replacement = "'", w$message)
