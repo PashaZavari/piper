@@ -23,6 +23,7 @@ piper <- R6::R6Class(
             self$captured_exports <- list()
             self$watch_reported <- character(0)
             self$lookup_namespace <- NULL
+            self$pinned <- list()
         },
         #' @description reset watch state (reported variables) for next pipeline run
         reset_watch = function() {
@@ -242,6 +243,13 @@ piper <- R6::R6Class(
         #' @param .env a block id
         set_env = function(.env) {
             self$env <- .env
+            # Re-assert pinned bindings onto the (possibly new) bag so pins
+            # survive env swaps -- e.g. pin() called before piper.load(), which
+            # replaces the bag. self$pinned is the durable source of truth.
+            for (nm in names(self$pinned)) {
+                install_pin(nm, self$pinned[[nm]], .env)
+            }
+            invisible(self)
         },
         #' @description set namespace used for bare-name lookup during block evaluation
         #' @param ns package name as a single string, or NULL to disable
@@ -266,6 +274,33 @@ piper <- R6::R6Class(
         #' @description fetch local environment
         get_env = function() {
             return(self$env)
+        },
+        #' @description Pin name -> value pairs as immutable bindings for the
+        #'   pipeline run. Pinned names resolve to the pinned value in every
+        #'   block's execution environment, and assignments to them within a
+        #'   block body are silently ignored (the pinned value always wins).
+        #'   Generic mechanism: piper holds no opinion on what the values mean.
+        #' @param values a named list of values to pin
+        pin = function(values = list()) {
+            if (length(values) == 0L) {
+                return(invisible(self))
+            }
+            if (is.null(names(values)) || any(!nzchar(names(values)))) {
+                stop("pin() requires a fully named list of values.")
+            }
+            for (nm in names(values)) {
+                self$pinned[[nm]] <- values[[nm]]
+            }
+            # Seed the shared bag immediately so reads, import-availability
+            # checks and get_env() inspection are consistent right away.
+            for (nm in names(values)) {
+                install_pin(nm, self$pinned[[nm]], self$env)
+            }
+            invisible(self)
+        },
+        #' @description return the named list of currently pinned values
+        get_pinned = function() {
+            self$pinned
         },
         #' @description shallow copy of local environment to global environment
         #' @param expr an expression block

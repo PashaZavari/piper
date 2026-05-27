@@ -664,6 +664,52 @@ parse_error <- function(.id, msg, call_trace, on_error) {
     ))
 }
 
+# Install a single immutable "pinned" binding into `env`. Reads return `value`;
+# attempts to reassign emit a caution and are ignored. Implemented as an active
+# binding (not lockBinding) so block bodies containing `name <- ...` statements
+# do not error -- the assignment simply has no effect.
+install_pin <- function(name, value, env) {
+    force(name)
+    force(value)
+    if (exists(name, envir = env, inherits = FALSE)) {
+        is_locked <- tryCatch(
+            bindingIsLocked(name, env),
+            error = function(e) FALSE
+        )
+        if (is_locked) {
+            return(invisible(FALSE))
+        }
+        rm(list = name, envir = env)
+    }
+    makeActiveBinding(
+        name,
+        function(...) {
+            args <- list(...)
+            if (length(args) > 0 && !identical(args[[1]], value)) {
+                message(sprintf(
+                    "[piper] '%s' is pinned; assignment ignored (pinned value wins).",
+                    name
+                ))
+            }
+            value
+        },
+        env
+    )
+    invisible(TRUE)
+}
+
+# Fetch the active pipe's pinned values, or an empty list when no pipe/pins.
+get_active_pins <- function() {
+    if (!exists("..", envir = .GlobalEnv, inherits = FALSE)) {
+        return(list())
+    }
+    pipe <- get("..", envir = .GlobalEnv)
+    if (!inherits(pipe, "piper")) {
+        return(list())
+    }
+    pipe$get_pinned()
+}
+
 populate_env <- function(
     expr,
     env,
@@ -700,6 +746,15 @@ populate_env <- function(
 
     temp_env <- new.env(parent = env) # Create a temporary environment
 
+    # Seed pinned bindings into the block's own execution environment *before*
+    # evaluating the body. This makes pinned values authoritative within the
+    # block too: a `name <- ...` in the body hits the pin's no-op setter, so the
+    # pinned value wins for every subsequent read in this block and downstream.
+    pins <- get_active_pins()
+    for (name in names(pins)) {
+        install_pin(name, pins[[name]], temp_env)
+    }
+
     eval(expr, envir = temp_env) # Evaluate the expression in temp_env
 
     all_vars <- ls(temp_env) # Get all created variables
@@ -714,6 +769,10 @@ populate_env <- function(
     if (!is.null(deport)) {
         final_vars <- setdiff(final_vars, deport) # Remove deport variables
     }
+
+    # Pinned names are managed by the pin store (seeded into every block env and
+    # the bag); never let a block's local computation overwrite them on export.
+    final_vars <- setdiff(final_vars, names(get_active_pins()))
 
     # Copy selected variables to the target environment
     for (name in final_vars) {
