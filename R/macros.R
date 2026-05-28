@@ -107,7 +107,7 @@ error_guard <- function(expr, args, env, stack, pipe) {
             is_missing <- setdiff(depends, stack)
             if (length(is_missing) > 0) {
                 for (import in depends) {
-                    auto_load <- try(pipe$compute(import), silent = FALSE)
+                    auto_load <- try(pipe$compute(import), silent = TRUE)
                     message(
                         "*** Missing import for requested block:",
                         import,
@@ -115,9 +115,17 @@ error_guard <- function(expr, args, env, stack, pipe) {
                     )
                     if (inherits(auto_load, "try-error")) {
                         pipe$compute_stack(import)
-                        msg <- paste(
-                            "Auto-load failed for requested block import:",
-                            import
+                        cause <- attr(auto_load, "condition")
+                        cause_msg <- if (is.null(cause)) {
+                            as.character(auto_load)
+                        } else {
+                            conditionMessage(cause)
+                        }
+                        msg <- paste0(
+                            "Auto-load failed for requested block import: ",
+                            import,
+                            " -> ",
+                            cause_msg
                         )
                         stop(msg)
                     } else {
@@ -135,9 +143,17 @@ error_guard <- function(expr, args, env, stack, pipe) {
                 )
                 if (inherits(auto_load, "try-error")) {
                     pipe$compute_stack(import)
-                    msg <- paste(
-                        "Auto-load failed for requested block import:",
-                        import
+                    cause <- attr(auto_load, "condition")
+                    cause_msg <- if (is.null(cause)) {
+                        as.character(auto_load)
+                    } else {
+                        conditionMessage(cause)
+                    }
+                    msg <- paste0(
+                        "Auto-load failed for requested block import: ",
+                        import,
+                        " -> ",
+                        cause_msg
                     )
                     stop(msg)
                 } else {
